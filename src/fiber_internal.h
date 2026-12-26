@@ -8,11 +8,9 @@
 
 #define FIBER_STACK_SIZE (64 * 1024)
 
-/* Internal Fiber Control Block */
 struct fiber
 {
     unsigned long id;
-
     ucontext_t context;
 
     void *stack;
@@ -24,9 +22,9 @@ struct fiber
     void *arg;
 
     struct fiber *next;
+    struct fiber *wait_next;
 };
 
-/* Fiber queue */
 typedef struct
 {
     fiber_t *head;
@@ -34,7 +32,13 @@ typedef struct
     size_t count;
 } fiber_queue_t;
 
-/* Scheduler information */
+typedef struct
+{
+    fiber_t *head;
+    fiber_t *tail;
+    size_t count;
+} fiber_wait_queue_t;
+
 extern ucontext_t scheduler_context;
 extern fiber_t *current_fiber;
 
@@ -42,13 +46,20 @@ extern fiber_queue_t ready_queue;
 extern fiber_queue_t blocked_queue;
 extern fiber_queue_t finished_queue;
 
-/* Internal scheduler state */
 extern unsigned long next_fiber_id;
 extern int scheduler_initialized;
+extern size_t blocked_count;
 
-/* Internal queue operations */
 void queue_init(fiber_queue_t *queue);
 void queue_push(fiber_queue_t *queue, fiber_t *fiber);
 fiber_t *queue_pop(fiber_queue_t *queue);
+
+void fiber_wait_queue_init(fiber_wait_queue_t *queue);
+void fiber_wait_queue_push(fiber_wait_queue_t *queue, fiber_t *fiber);
+fiber_t *fiber_wait_queue_pop(fiber_wait_queue_t *queue);
+
+int fiber_block_current(fiber_wait_queue_t *queue);
+fiber_t *fiber_wake_one(fiber_wait_queue_t *queue);
+void fiber_wake_all(fiber_wait_queue_t *queue);
 
 #endif
