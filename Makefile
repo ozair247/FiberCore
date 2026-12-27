@@ -2,7 +2,7 @@ CC = gcc
 
 CFLAGS = -std=c11 -Wall -Wextra -Werror -g -Iinclude -Isrc
 
-SRC = src/fiber.c src/scheduler.c src/queue.c
+SRC = src/fiber.c src/scheduler.c src/queue.c src/sync.c
 
 BUILD_DIR = build
 
@@ -28,7 +28,10 @@ $(BUILD_DIR)/scheduler.o: src/scheduler.c src/fiber_internal.h include/fiber.h |
 $(BUILD_DIR)/queue.o: src/queue.c src/fiber_internal.h include/fiber.h | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c src/queue.c -o $@
 
-$(LIB): $(BUILD_DIR)/fiber.o $(BUILD_DIR)/scheduler.o $(BUILD_DIR)/queue.o
+$(BUILD_DIR)/sync.o: src/sync.c src/fiber_internal.h include/fiber.h | $(BUILD_DIR)
+	$(CC) $(CFLAGS) -c src/sync.c -o $@
+
+$(LIB): $(BUILD_DIR)/fiber.o $(BUILD_DIR)/scheduler.o $(BUILD_DIR)/queue.o $(BUILD_DIR)/sync.o
 	ar rcs $@ $^
 
 $(BUILD_DIR)/%: tests/%.c $(LIB) | $(BUILD_DIR)

@@ -1,45 +1,58 @@
 # FiberCore
 ### A User-Level Threading Library with Scheduling and Synchronization
 
-FiberCore is a lightweight user-level threading library developed in C for the Operating Systems Lab semester project.
+FiberCore is a lightweight user-level threading library developed in C11 for the Operating Systems Lab semester project.
 
-The project demonstrates how user-level execution contexts can be created, scheduled, switched, and managed within a single operating-system thread using the POSIX `ucontext` API.
+It uses the POSIX `ucontext` API to create and switch between independent user-level execution contexts. All fibers execute cooperatively within a single kernel thread; they are not separate kernel threads.
 
 ## Project Objectives
 
-- Understand user-level thread management and context switching.
+- Create and manage user-level fibers with independent stacks.
 - Implement cooperative Round Robin scheduling.
-- Manage independent execution stacks for fibers.
-- Implement synchronization primitives.
-- Evaluate scheduling performance against native threading mechanisms.
+- Support context switching, yielding and fiber termination.
+- Implement synchronization primitives with blocking and waking.
+- Demonstrate synchronization through the producer-consumer problem.
+- Evaluate performance against native POSIX thread operations.
 
-## Current Implementation — Stage 1
+## Current Implementation
 
-The current version implements the core cooperative fiber scheduler.
+### Stage 1 — Core Fiber System
 
 | Feature | Description | Status |
 |---|---|---|
 | Fiber creation | Creates fibers with independent stacks | Complete |
-| Context management | Uses `getcontext()`, `makecontext()`, and `swapcontext()` | Complete |
+| Context management | Uses `getcontext()`, `makecontext()` and `swapcontext()` | Complete |
 | Round Robin scheduling | Executes ready fibers in FIFO order | Complete |
-| Cooperative yielding | Allows fibers to voluntarily give up execution | Complete |
-| Fiber termination | Supports explicit and normal fiber completion | Complete |
+| Cooperative yielding | Allows fibers to voluntarily yield execution | Complete |
+| Fiber termination | Supports explicit and normal completion | Complete |
 | Fiber identification | Provides `fiber_self()` | Complete |
 | Memory cleanup | Reclaims completed fiber resources | Complete |
-| Automated tests | Tests core functionality and scheduling | Complete |
-| Initial benchmark | Measures cooperative yield performance | Complete |
+| Core tests | Tests creation, scheduling, yielding and cleanup | Complete |
+
+### Stage 2 — Synchronization
+
+| Feature | Description | Status |
+|---|---|---|
+| Fiber blocking | Blocks a running fiber when a resource is unavailable | Complete |
+| Fiber waking | Moves blocked fibers back to the ready queue | Complete |
+| Wait queues | FIFO queues for synchronization waiters | Complete |
+| Mutex | Lock, unlock, ownership tracking and destruction | Complete |
+| Mutex handoff | Transfers ownership to the next FIFO waiter | Complete |
+| Counting semaphore | Wait, post, blocking and waking | Complete |
+| Condition variable | Wait, signal and broadcast | Complete |
+| Producer-consumer | One-slot buffer coordinated by two semaphores | Complete |
+| Synchronization tests | Blocking, ownership, multiple waiters and broadcast | Complete |
+
+The scheduler returns `-1` when it has no runnable fibers but one or more fibers remain blocked. A later post or signal can wake fibers, after which `fiber_run()` can be called again.
 
 ## Architecture
 
-FiberCore currently consists of three main implementation components:
+- **fiber.c** — Fiber creation, execution trampoline, yielding, termination and identification.
+- **scheduler.c** — Scheduler initialization, Round Robin execution and finished-fiber cleanup.
+- **queue.c** — FIFO ready and finished queue operations.
+- **sync.c** — Fiber wait queues, blocking/waking and synchronization primitives.
 
-- **fiber.c** — Fiber creation, initialization of execution contexts, yielding, termination, and identification.
-- **scheduler.c** — Scheduler initialization, Round Robin execution, and finished-fiber cleanup.
-- **queue.c** — FIFO queue operations used by the scheduler.
-
-Each fiber has its own execution context, stack, identifier, and execution state.
-
-The scheduler maintains ready, blocked, and finished queues. In the current Stage 1 implementation, the ready and finished queues are actively used.
+Each fiber has its own execution context and stack. The scheduler maintains ready and finished queues. Synchronization objects maintain their own FIFO wait queues; the global blocked count tracks the number of blocked fibers.
 
 ## Project Structure
 
@@ -51,8 +64,12 @@ FiberCore/
 │   ├── fiber.c
 │   ├── fiber_internal.h
 │   ├── queue.c
-│   └── scheduler.c
+│   ├── scheduler.c
+│   └── sync.c
 ├── tests/
+│   ├── test_blocked.c
+│   ├── test_condition.c
+│   ├── test_condition_broadcast.c
 │   ├── test_create.c
 │   ├── test_exit.c
 │   ├── test_header.c
@@ -61,103 +78,102 @@ FiberCore/
 │   ├── test_invalid_create.c
 │   ├── test_many_fibers.c
 │   ├── test_multiple_runs.c
+│   ├── test_mutex.c
+│   ├── test_mutex_ownership.c
 │   ├── test_queue.c
 │   ├── test_repeated_yield.c
 │   ├── test_scheduler.c
 │   ├── test_scheduler_state.c
 │   ├── test_self.c
+│   ├── test_semaphore.c
+│   ├── test_semaphore_multiple.c
 │   └── test_ucontext.c
+├── examples/
+│   └── producer_consumer.c
 ├── benchmarks/
 │   └── benchmark_yield.c
 ├── Makefile
-├── README.md
-└── .gitignore
+└── README.md
 ```
 
 ## Requirements
 
-- Linux operating system
-- GCC compiler
+- Linux
+- GCC
 - GNU Make
 - POSIX `ucontext` support
 
-## Build Instructions
-
-Clone the repository and enter its directory:
-
-```bash
-git clone <repository-url>
-cd FiberCore
-```
+## Build and Test
 
 Build the library and test programs:
 
 ```bash
+make clean
 make
 ```
 
-Run all automated tests:
+Run all automatically discovered tests:
 
 ```bash
 make test
 ```
 
-Remove generated build files:
+The test target builds and runs every `tests/test_*.c` program.
+
+## Producer-Consumer Demonstration
+
+Compile and run the one-slot producer-consumer example:
 
 ```bash
-make clean
+gcc -std=c11 -Wall -Wextra -Werror -g \
+    -Iinclude -Isrc \
+    examples/producer_consumer.c \
+    build/libfibercore.a \
+    -o build/producer_consumer
+
+./build/producer_consumer
 ```
 
-The build uses C11 with compiler warnings enabled and treated as errors.
+The producer and consumer coordinate access to a shared one-slot buffer using two counting semaphores: `empty_slots` and `full_slots`.
 
-## Initial Benchmark
+## Initial Yield Benchmark
 
-The initial benchmark measures the time required to execute one million cooperative yield operations using two user-level fibers.
+The initial Stage 1 benchmark measures one million cooperative yield operations using two fibers and `clock_gettime()` with `CLOCK_MONOTONIC`.
 
-The benchmark uses `clock_gettime()` with `CLOCK_MONOTONIC` for elapsed-time measurement.
-
-**Initial baseline:**
-
-| Metric | Result |
+| Metric | Initial baseline |
 |---|---:|
-| Total yield operations | 1,000,000 |
+| Yield operations | 1,000,000 |
 | Total execution time | 486.86 ms |
 | Average time per yield | 486.86 ns |
 
-This is a preliminary measurement of the complete cooperative yield and scheduler-dispatch path, not the isolated cost of `swapcontext()`.
+This is an environment-dependent preliminary measurement of the complete cooperative yield and scheduler-dispatch path, not the isolated cost of `swapcontext()`.
 
-The result is environment-dependent and will be revisited during the final comparative benchmarking stage.
+A later run measured 1,025.72 ns per yield. These measurements should not be treated as a controlled comparison because the library and benchmark executable were not both built using the same optimization settings. Stage 4 will establish consistent build settings and perform the formal comparisons.
 
 ## Planned Development
 
-### Stage 2 — Synchronization
+### Stage 3 — Advanced Scheduling (Optional Proposal Extension)
 
-- User-level mutex implementation
-- Counting semaphore implementation
-- Condition variables
-- Blocking and waking fibers
-- Producer-consumer demonstration
-
-### Stage 3 — Advanced Scheduling
-
-- Priority-based scheduling
-- Aging to reduce starvation
-- Optional timer-based preemption
-- Signal handling and safe context switching
+- Priority-based scheduling.
+- Aging to reduce starvation.
+- Optional timer-based preemption using `setitimer()` and `SIGALRM`.
+- Signal masking and safe context switching.
 
 ### Stage 4 — Evaluation and Finalization
 
-- Comparative benchmarks against POSIX threads
-- Synchronization and scheduling tests
-- Performance analysis
-- Demonstrations and final project documentation
+- Comparative benchmarks against POSIX threads.
+- Yield comparison using `pthread` scheduling operations.
+- Semaphore ping-pong comparison.
+- Final correctness and memory checks.
+- Performance analysis, demonstrations and final report.
 
 ## Current Limitations
 
-- Scheduling is cooperative: a fiber must yield or terminate to allow another fiber to execute.
+- Scheduling is cooperative; a fiber must yield, block or terminate to allow another fiber to execute.
 - All fibers execute within a single kernel thread.
 - A blocking system call can block the entire process thread, including all fibers.
-- Synchronization primitives and advanced scheduling are planned for subsequent stages.
+- Synchronization primitives are intended for fibers managed by the same FiberCore scheduler.
+- Timer-based preemption and priority scheduling are not part of the current implementation.
 
 ## Academic Project
 
