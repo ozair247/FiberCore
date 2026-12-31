@@ -17,6 +17,14 @@ typedef enum
     FIBER_FINISHED
 } fiber_state_t;
 
+/* Fiber scheduling priorities */
+typedef enum
+{
+    FIBER_PRIORITY_LOW = 0,
+    FIBER_PRIORITY_NORMAL = 1,
+    FIBER_PRIORITY_HIGH = 2
+} fiber_priority_t;
+
 /* Function executed by a fiber */
 typedef void (*fiber_func_t)(void *arg);
 
@@ -39,6 +47,10 @@ void fiber_yield(void);
 
 /* Terminate the currently running fiber */
 void fiber_exit(void);
+
+/* Set or retrieve a fiber's scheduling priority */
+int fiber_set_priority(fiber_t *fiber, fiber_priority_t priority);
+int fiber_get_priority(fiber_t *fiber, fiber_priority_t *priority);
 
 /* Get the currently executing fiber */
 fiber_t *fiber_self(void);

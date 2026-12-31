@@ -5,8 +5,11 @@
 #include <ucontext.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <signal.h>
 
 #define FIBER_STACK_SIZE (64 * 1024)
+
+#define FIBER_TIMER_INTERVAL_US 10000
 
 struct fiber
 {
@@ -17,6 +20,9 @@ struct fiber
     size_t stack_size;
 
     fiber_state_t state;
+    fiber_priority_t priority;
+    int effective_priority;
+    unsigned long waiting_time;
 
     fiber_func_t function;
     void *arg;
@@ -49,6 +55,9 @@ extern fiber_queue_t finished_queue;
 extern unsigned long next_fiber_id;
 extern int scheduler_initialized;
 extern size_t blocked_count;
+
+int fiber_signal_block(sigset_t *old_mask);
+int fiber_signal_restore(const sigset_t *old_mask);
 
 void queue_init(fiber_queue_t *queue);
 void queue_push(fiber_queue_t *queue, fiber_t *fiber);
