@@ -150,14 +150,26 @@ This is an environment-dependent preliminary measurement of the complete coopera
 
 A later run measured 1,025.72 ns per yield. These measurements should not be treated as a controlled comparison because the library and benchmark executable were not both built using the same optimization settings. Stage 4 will establish consistent build settings and perform the formal comparisons.
 
-## Planned Development
+## Completed Development
 
-### Stage 3 — Advanced Scheduling (Optional Proposal Extension)
+### Stage 3 — Advanced Scheduling
 
-- Priority-based scheduling.
-- Aging to reduce starvation.
-- Optional timer-based preemption using `setitimer()` and `SIGALRM`.
-- Signal masking and safe context switching.
+| Feature | Description | Status |
+|---|---|---|
+| Priority levels | LOW, NORMAL and HIGH | Complete |
+| Priority scheduling | Selects the highest effective-priority ready fiber | Complete |
+| FIFO tie-breaking | Preserves FIFO ordering among equal priorities | Complete |
+| Priority aging | Gradually increases the effective priority of waiting fibers | Complete |
+| Timer preemption | Uses `setitimer()` and `SIGALRM` with a 10 ms interval | Complete |
+| Signal masking | Protects scheduler and synchronization critical sections | Complete |
+| Preemption testing | Tests CPU-bound fibers and multiple-fiber execution | Complete |
+| Timer lifecycle | Tests repeated scheduler runs and timer restoration | Complete |
+
+New fibers use NORMAL priority by default. Applications can change and retrieve priorities using `fiber_set_priority()` and `fiber_get_priority()`.
+
+Priority aging helps lower-priority fibers make progress when higher-priority fibers repeatedly execute.
+
+Timer-based preemption allows CPU-bound fibers to be interrupted without requiring voluntary yielding.
 
 ### Stage 4 — Evaluation and Finalization
 
@@ -169,11 +181,12 @@ A later run measured 1,025.72 ns per yield. These measurements should not be tre
 
 ## Current Limitations
 
-- Scheduling is cooperative; a fiber must yield, block or terminate to allow another fiber to execute.
 - All fibers execute within a single kernel thread.
 - A blocking system call can block the entire process thread, including all fibers.
 - Synchronization primitives are intended for fibers managed by the same FiberCore scheduler.
-- Timer-based preemption and priority scheduling are not part of the current implementation.
+- Timer-based preemption uses the process-wide `ITIMER_REAL` timer and `SIGALRM`, which may conflict with applications that independently use these facilities.
+- Calling `swapcontext()` from a signal handler is not guaranteed to be async-signal-safe by POSIX. The timer-preemption implementation is Linux-oriented and educational, not a portable production-grade preemption mechanism.
+- Signal masking protects critical sections but does not eliminate every limitation of asynchronous signal-based context switching.
 
 ## Academic Project
 
