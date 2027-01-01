@@ -3,7 +3,7 @@
 
 FiberCore is a lightweight user-level threading library developed in C11 for the Operating Systems Lab semester project.
 
-It uses the POSIX `ucontext` API to create and switch between independent user-level execution contexts. All fibers execute cooperatively within a single kernel thread; they are not separate kernel threads.
+It uses the POSIX `ucontext` API to create and switch between independent user-level execution contexts. All fibers execute within a single kernel thread; they are not separate kernel threads.
 
 ## Project Objectives
 
@@ -12,7 +12,8 @@ It uses the POSIX `ucontext` API to create and switch between independent user-l
 - Support context switching, yielding and fiber termination.
 - Implement synchronization primitives with blocking and waking.
 - Demonstrate synchronization through the producer-consumer problem.
-- Evaluate performance against native POSIX thread operations.
+- Implement priority scheduling and timer-based preemption.
+- Evaluate performance against POSIX thread operations.
 
 ## Current Implementation
 
@@ -41,15 +42,64 @@ It uses the POSIX `ucontext` API to create and switch between independent user-l
 | Counting semaphore | Wait, post, blocking and waking | Complete |
 | Condition variable | Wait, signal and broadcast | Complete |
 | Producer-consumer | One-slot buffer coordinated by two semaphores | Complete |
-| Synchronization tests | Blocking, ownership, multiple waiters and broadcast | Complete |
+| Synchronization tests | Tests blocking, ownership, multiple waiters and broadcast | Complete |
 
 The scheduler returns `-1` when it has no runnable fibers but one or more fibers remain blocked. A later post or signal can wake fibers, after which `fiber_run()` can be called again.
+
+### Stage 3 — Advanced Scheduling
+
+| Feature | Description | Status |
+|---|---|---|
+| Priority levels | LOW, NORMAL and HIGH | Complete |
+| Priority scheduling | Selects the highest effective-priority ready fiber | Complete |
+| FIFO tie-breaking | Preserves FIFO ordering among equal priorities | Complete |
+| Priority aging | Gradually increases the effective priority of waiting fibers | Complete |
+| Timer preemption | Uses `setitimer()` and `SIGALRM` with a 10 ms interval | Complete |
+| Signal masking | Protects scheduler and synchronization critical sections | Complete |
+| Preemption testing | Tests CPU-bound fibers and multiple-fiber execution | Complete |
+| Timer lifecycle | Tests repeated scheduler runs and timer restoration | Complete |
+
+New fibers use NORMAL priority by default. Applications can change and retrieve priorities using `fiber_set_priority()` and `fiber_get_priority()`.
+
+Priority aging helps lower-priority fibers make progress when higher-priority fibers repeatedly execute.
+
+Timer-based preemption allows CPU-bound fibers to be interrupted without requiring voluntary yielding.
+
+### Stage 4 — Evaluation and Finalization
+
+| Feature | Description | Status |
+|---|---|---|
+| Yield benchmark | Compares FiberCore yielding with POSIX thread scheduling operations | Complete |
+| Semaphore benchmark | Compares FiberCore semaphore ping-pong with POSIX semaphores | Complete |
+| Optimized benchmark build | Uses separate benchmark build settings with `-O2` | Complete |
+| Performance evaluation | Conducts five trials and calculates average execution times | Complete |
+| Correctness testing | Runs the automated test suite | Complete |
+| Benchmark report | Documents methodology, results and limitations | Complete |
+
+#### Benchmark Results
+
+**Yield benchmark:** 1,000,000 yield operations across five trials.
+
+| Metric | FiberCore | POSIX threads |
+|---|---:|---:|
+| Average execution time | 1122.53 ms | 268.23 ms |
+| Average time per operation | 1122.53 ns | 268.23 ns |
+
+**Semaphore ping-pong benchmark:** 500,000 iterations per participant across five trials.
+
+| Metric | FiberCore | POSIX semaphores |
+|---|---:|---:|
+| Average execution time | 2331.79 ms | 2010.31 ms |
+
+The results show higher execution overhead for FiberCore in these tested workloads. These measurements are environment-dependent and should not be interpreted as universal performance comparisons because user-level fibers and POSIX threads use different execution models.
+
+The complete benchmark methodology and results are documented in `STAGE4_BENCHMARK_REPORT.md`.
 
 ## Architecture
 
 - **fiber.c** — Fiber creation, execution trampoline, yielding, termination and identification.
-- **scheduler.c** — Scheduler initialization, Round Robin execution and finished-fiber cleanup.
-- **queue.c** — FIFO ready and finished queue operations.
+- **scheduler.c** — Scheduler initialization, scheduling, timer handling and finished-fiber cleanup.
+- **queue.c** — FIFO queue operations.
 - **sync.c** — Fiber wait queues, blocking/waking and synchronization primitives.
 
 Each fiber has its own execution context and stack. The scheduler maintains ready and finished queues. Synchronization objects maintain their own FIFO wait queues; the global blocked count tracks the number of blocked fibers.
@@ -80,6 +130,12 @@ FiberCore/
 │   ├── test_multiple_runs.c
 │   ├── test_mutex.c
 │   ├── test_mutex_ownership.c
+│   ├── test_preemption.c
+│   ├── test_preemption_lifecycle.c
+│   ├── test_preemption_multiple.c
+│   ├── test_preemption_sync.c
+│   ├── test_priority.c
+│   ├── test_priority_aging.c
 │   ├── test_queue.c
 │   ├── test_repeated_yield.c
 │   ├── test_scheduler.c
@@ -91,9 +147,11 @@ FiberCore/
 ├── examples/
 │   └── producer_consumer.c
 ├── benchmarks/
-│   └── benchmark_yield.c
+│   ├── benchmark_yield.c
+│   └── benchmark_semaphore.c
 ├── Makefile
-└── README.md
+├── README.md
+└── STAGE4_BENCHMARK_REPORT.md
 ```
 
 ## Requirements
@@ -120,6 +178,12 @@ make test
 
 The test target builds and runs every `tests/test_*.c` program.
 
+Run the performance benchmarks:
+
+```bash
+make benchmark
+```
+
 ## Producer-Consumer Demonstration
 
 Compile and run the one-slot producer-consumer example:
@@ -138,7 +202,7 @@ The producer and consumer coordinate access to a shared one-slot buffer using tw
 
 ## Initial Yield Benchmark
 
-The initial Stage 1 benchmark measures one million cooperative yield operations using two fibers and `clock_gettime()` with `CLOCK_MONOTONIC`.
+An initial Stage 1 benchmark measured one million cooperative yield operations using two fibers and `clock_gettime()` with `CLOCK_MONOTONIC`.
 
 | Metric | Initial baseline |
 |---|---:|
@@ -146,38 +210,28 @@ The initial Stage 1 benchmark measures one million cooperative yield operations 
 | Total execution time | 486.86 ms |
 | Average time per yield | 486.86 ns |
 
-This is an environment-dependent preliminary measurement of the complete cooperative yield and scheduler-dispatch path, not the isolated cost of `swapcontext()`.
+A later initial-stage run measured 1,025.72 ns per yield. These measurements were preliminary and should not be compared directly with the formal Stage 4 results because the library and benchmark executable did not both use consistent optimization settings.
 
-A later run measured 1,025.72 ns per yield. These measurements should not be treated as a controlled comparison because the library and benchmark executable were not both built using the same optimization settings. Stage 4 will establish consistent build settings and perform the formal comparisons.
+The Stage 4 benchmarks provide the formal performance evaluation.
 
-## Completed Development
+## Software Engineering Process
 
-### Stage 3 — Advanced Scheduling
+FiberCore was developed incrementally, with implementation divided into four stages.
 
-| Feature | Description | Status |
-|---|---|---|
-| Priority levels | LOW, NORMAL and HIGH | Complete |
-| Priority scheduling | Selects the highest effective-priority ready fiber | Complete |
-| FIFO tie-breaking | Preserves FIFO ordering among equal priorities | Complete |
-| Priority aging | Gradually increases the effective priority of waiting fibers | Complete |
-| Timer preemption | Uses `setitimer()` and `SIGALRM` with a 10 ms interval | Complete |
-| Signal masking | Protects scheduler and synchronization critical sections | Complete |
-| Preemption testing | Tests CPU-bound fibers and multiple-fiber execution | Complete |
-| Timer lifecycle | Tests repeated scheduler runs and timer restoration | Complete |
+- **Stage 1 — Core implementation:** Developed fiber creation, independent execution stacks, context switching, cooperative scheduling and termination.
+- **Stage 2 — Synchronization:** Added blocking and waking mechanisms, mutexes, semaphores, condition variables and a producer-consumer demonstration.
+- **Stage 3 — Advanced scheduling:** Added priority-based scheduling, priority aging and timer-based preemption.
+- **Stage 4 — Evaluation:** Developed performance benchmarks, evaluated execution times and documented the results.
 
-New fibers use NORMAL priority by default. Applications can change and retrieve priorities using `fiber_set_priority()` and `fiber_get_priority()`.
+### Version Control
 
-Priority aging helps lower-priority fibers make progress when higher-priority fibers repeatedly execute.
+Git and GitHub were used to maintain the project source code and track development changes. Development work was committed to the repository, and a feature branch and pull request were used for the Stage 4 contribution before it was merged into the main branch.
 
-Timer-based preemption allows CPU-bound fibers to be interrupted without requiring voluntary yielding.
+### Testing and Validation
 
-### Stage 4 — Evaluation and Finalization
+The project was tested using automated C test programs covering fiber creation, scheduling, context switching, termination, synchronization, priority handling and preemption.
 
-- Comparative benchmarks against POSIX threads.
-- Yield comparison using `pthread` scheduling operations.
-- Semaphore ping-pong comparison.
-- Final correctness and memory checks.
-- Performance analysis, demonstrations and final report.
+The benchmark programs were also executed over five trials to compare average execution times.
 
 ## Current Limitations
 
