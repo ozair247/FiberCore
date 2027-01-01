@@ -1,70 +1,156 @@
-#define _POSIX_C_SOURCE 200809L
+#define _GNU_SOURCE
 
 #include "fiber.h"
 
+#include <pthread.h>
+#include <sched.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
 
 #define TOTAL_YIELDS 1000000
+#define THREADS 2
+#define TRIALS 5
 
-static int completed_yields = 0;
+static unsigned long fiber_yields;
+static atomic_ulong pthread_yields;
 
-static void benchmark_task(void *arg)
+static double elapsed_ns(struct timespec start, struct timespec end)
+{
+    return (double)(end.tv_sec - start.tv_sec) * 1000000000.0 +
+           (double)(end.tv_nsec - start.tv_nsec);
+}
+
+static void fiber_task(void *arg)
 {
     (void)arg;
 
-    while (completed_yields < TOTAL_YIELDS)
+    while (fiber_yields < TOTAL_YIELDS)
     {
-        completed_yields++;
-
+        fiber_yields++;
         fiber_yield();
     }
 }
 
-static double elapsed_nanoseconds(struct timespec start,
-                                  struct timespec end)
+static void *pthread_task(void *arg)
 {
-    double seconds = (double)(end.tv_sec - start.tv_sec);
-    double nanoseconds = (double)(end.tv_nsec - start.tv_nsec);
+    (void)arg;
 
-    return seconds * 1000000000.0 + nanoseconds;
+    for (unsigned long i = 0; i < TOTAL_YIELDS / THREADS; i++)
+    {
+        atomic_fetch_add(&pthread_yields, 1);
+        sched_yield();
+    }
+
+    return NULL;
+}
+
+static double benchmark_fiber(void)
+{
+    fiber_t *f1;
+    fiber_t *f2;
+
+    fiber_yields = 0;
+
+    if (fiber_init() != 0 ||
+        fiber_create(&f1, fiber_task, NULL) != 0 ||
+        fiber_create(&f2, fiber_task, NULL) != 0)
+    {
+        fprintf(stderr, "Fiber setup failed\n");
+        exit(EXIT_FAILURE);
+    }
+
+    struct timespec start, end;
+
+    clock_gettime(CLOCK_MONOTONIC, &start);
+
+    if (fiber_run() != 0)
+    {
+        fprintf(stderr, "Fiber execution failed\n");
+        exit(EXIT_FAILURE);
+    }
+
+    clock_gettime(CLOCK_MONOTONIC, &end);
+
+    if (fiber_yields != TOTAL_YIELDS)
+    {
+        fprintf(stderr, "Incorrect fiber yield count: %lu\n", fiber_yields);
+        exit(EXIT_FAILURE);
+    }
+
+    return elapsed_ns(start, end);
+}
+
+static double benchmark_pthread(void)
+{
+    pthread_t threads[THREADS];
+
+    atomic_store(&pthread_yields, 0);
+
+    struct timespec start, end;
+
+    clock_gettime(CLOCK_MONOTONIC, &start);
+
+    for (int i = 0; i < THREADS; i++)
+    {
+        if (pthread_create(&threads[i], NULL, pthread_task, NULL) != 0)
+        {
+            fprintf(stderr, "pthread creation failed\n");
+            exit(EXIT_FAILURE);
+        }
+    }
+
+    for (int i = 0; i < THREADS; i++)
+        pthread_join(threads[i], NULL);
+
+    clock_gettime(CLOCK_MONOTONIC, &end);
+
+    if (atomic_load(&pthread_yields) != TOTAL_YIELDS)
+    {
+        fprintf(stderr, "Incorrect pthread yield count\n");
+        exit(EXIT_FAILURE);
+    }
+
+    return elapsed_ns(start, end);
 }
 
 int main(void)
 {
-    fiber_t *fiber1;
-    fiber_t *fiber2;
+    double fiber_total = 0.0;
+    double pthread_total = 0.0;
 
-    struct timespec start;
-    struct timespec end;
+    printf("\n========== Yield Benchmark ==========\n");
+    printf("Total yields per implementation: %d\n", TOTAL_YIELDS);
+    printf("Trials: %d\n", TRIALS);
+    printf("Optimization: -O2\n\n");
 
-    if (fiber_init() != 0)
-        return EXIT_FAILURE;
-
-    if (fiber_create(&fiber1, benchmark_task, NULL) != 0 ||
-        fiber_create(&fiber2, benchmark_task, NULL) != 0)
+    for (int i = 0; i < TRIALS; i++)
     {
-        return EXIT_FAILURE;
+        double fiber_time = benchmark_fiber();
+        double pthread_time = benchmark_pthread();
+
+        fiber_total += fiber_time;
+        pthread_total += pthread_time;
+
+        printf("Trial %d:\n", i + 1);
+        printf("  FiberCore: %.2f ms\n", fiber_time / 1000000.0);
+        printf("  pthread:   %.2f ms\n", pthread_time / 1000000.0);
     }
 
-    if (clock_gettime(CLOCK_MONOTONIC, &start) != 0)
-        return EXIT_FAILURE;
+    printf("\n========== Average Results ==========\n");
+    printf("FiberCore: %.2f ms\n",
+           fiber_total / TRIALS / 1000000.0);
+    printf("pthread:   %.2f ms\n",
+           pthread_total / TRIALS / 1000000.0);
 
-    if (fiber_run() != 0)
-        return EXIT_FAILURE;
+    printf("FiberCore average per yield: %.2f ns\n",
+           fiber_total / TRIALS / TOTAL_YIELDS);
 
-    if (clock_gettime(CLOCK_MONOTONIC, &end) != 0)
-        return EXIT_FAILURE;
+    printf("pthread average per yield:   %.2f ns\n",
+           pthread_total / TRIALS / TOTAL_YIELDS);
 
-    double total_ns = elapsed_nanoseconds(start, end);
-    double average_ns = total_ns / completed_yields;
-
-    printf("\n========== FiberCore Benchmark ==========\n");
-    printf("Total yields:       %d\n", completed_yields);
-    printf("Total time:         %.2f ms\n", total_ns / 1000000.0);
-    printf("Average per yield:  %.2f ns\n", average_ns);
-    printf("=========================================\n");
+    printf("=====================================\n");
 
     return EXIT_SUCCESS;
 }
