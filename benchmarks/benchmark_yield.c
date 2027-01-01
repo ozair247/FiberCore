@@ -51,7 +51,12 @@ static double benchmark_fiber(void)
     fiber_t *f1;
     fiber_t *f2;
 
+    struct timespec start, end;
+
     fiber_yields = 0;
+
+    /* Start timing before FiberCore initialization and creation. */
+    clock_gettime(CLOCK_MONOTONIC, &start);
 
     if (fiber_init() != 0 ||
         fiber_create(&f1, fiber_task, NULL) != 0 ||
@@ -60,10 +65,6 @@ static double benchmark_fiber(void)
         fprintf(stderr, "Fiber setup failed\n");
         exit(EXIT_FAILURE);
     }
-
-    struct timespec start, end;
-
-    clock_gettime(CLOCK_MONOTONIC, &start);
 
     if (fiber_run() != 0)
     {
@@ -86,10 +87,11 @@ static double benchmark_pthread(void)
 {
     pthread_t threads[THREADS];
 
-    atomic_store(&pthread_yields, 0);
-
     struct timespec start, end;
 
+    atomic_store(&pthread_yields, 0);
+
+    /* Start timing before pthread creation. */
     clock_gettime(CLOCK_MONOTONIC, &start);
 
     for (int i = 0; i < THREADS; i++)
@@ -102,7 +104,9 @@ static double benchmark_pthread(void)
     }
 
     for (int i = 0; i < THREADS; i++)
+    {
         pthread_join(threads[i], NULL);
+    }
 
     clock_gettime(CLOCK_MONOTONIC, &end);
 
@@ -139,8 +143,10 @@ int main(void)
     }
 
     printf("\n========== Average Results ==========\n");
+
     printf("FiberCore: %.2f ms\n",
            fiber_total / TRIALS / 1000000.0);
+
     printf("pthread:   %.2f ms\n",
            pthread_total / TRIALS / 1000000.0);
 

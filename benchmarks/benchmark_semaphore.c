@@ -89,6 +89,11 @@ static double benchmark_fiber(void)
     fiber_t *f1;
     fiber_t *f2;
 
+    struct timespec start, end;
+
+    /* Start timing before FiberCore initialization and setup. */
+    clock_gettime(CLOCK_MONOTONIC, &start);
+
     if (fiber_init() != 0 ||
         fiber_sem_create(&fiber_a, 1) != 0 ||
         fiber_sem_create(&fiber_b, 0) != 0 ||
@@ -99,17 +104,11 @@ static double benchmark_fiber(void)
         exit(EXIT_FAILURE);
     }
 
-    struct timespec start, end;
-
-    clock_gettime(CLOCK_MONOTONIC, &start);
-
     if (fiber_run() != 0)
     {
         fprintf(stderr, "Fiber semaphore execution failed\n");
         exit(EXIT_FAILURE);
     }
-
-    clock_gettime(CLOCK_MONOTONIC, &end);
 
     if (fiber_sem_destroy(fiber_a) != 0 ||
         fiber_sem_destroy(fiber_b) != 0)
@@ -118,6 +117,8 @@ static double benchmark_fiber(void)
         exit(EXIT_FAILURE);
     }
 
+    clock_gettime(CLOCK_MONOTONIC, &end);
+
     return elapsed_ns(start, end);
 }
 
@@ -125,16 +126,17 @@ static double benchmark_pthread(void)
 {
     pthread_t t1, t2;
 
+    struct timespec start, end;
+
+    /* Start timing before POSIX semaphore initialization. */
+    clock_gettime(CLOCK_MONOTONIC, &start);
+
     if (sem_init(&pthread_a, 0, 1) == -1 ||
         sem_init(&pthread_b, 0, 0) == -1)
     {
         perror("sem_init");
         exit(EXIT_FAILURE);
     }
-
-    struct timespec start, end;
-
-    clock_gettime(CLOCK_MONOTONIC, &start);
 
     if (pthread_create(&t1, NULL, pthread_task_a, NULL) != 0 ||
         pthread_create(&t2, NULL, pthread_task_b, NULL) != 0)
@@ -146,10 +148,14 @@ static double benchmark_pthread(void)
     pthread_join(t1, NULL);
     pthread_join(t2, NULL);
 
-    clock_gettime(CLOCK_MONOTONIC, &end);
+    if (sem_destroy(&pthread_a) == -1 ||
+        sem_destroy(&pthread_b) == -1)
+    {
+        perror("sem_destroy");
+        exit(EXIT_FAILURE);
+    }
 
-    sem_destroy(&pthread_a);
-    sem_destroy(&pthread_b);
+    clock_gettime(CLOCK_MONOTONIC, &end);
 
     return elapsed_ns(start, end);
 }
@@ -178,6 +184,7 @@ int main(void)
     }
 
     printf("\n============= Average Results =============\n");
+
     printf("FiberCore: %.2f ms\n",
            fiber_total / TRIALS / 1000000.0);
 
